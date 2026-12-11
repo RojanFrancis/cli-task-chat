@@ -3,15 +3,38 @@ package io.github.rojanfrancis.sitecrawl;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 /**
  * A small robots.txt reader: the rules for our user agent if the file names it, otherwise
  * the rules for "*". The longest matching Allow or Disallow prefix wins, as in RFC 9309.
- * Wildcards are not supported; a rule containing '*' or '$' is matched on the text before it.
+ * A '*' in a rule matches any run of characters and a trailing '$' anchors the rule to the end
+ * of the path, as in RFC 9309.
  */
 public class RobotsRules {
 
-    private record Rule(String prefix, boolean allow) {}
+    private record Rule(String pattern, Pattern regex, boolean allow) {
+
+        static Rule of(String pattern, boolean allow) {
+            boolean anchored = pattern.endsWith("$");
+            String body = anchored ? pattern.substring(0, pattern.length() - 1) : pattern;
+            StringBuilder regex = new StringBuilder();
+            for (String part : body.split("\\*", -1)) {
+                if (!regex.isEmpty()) {
+                    regex.append(".*");
+                }
+                regex.append(Pattern.quote(part));
+            }
+            if (!anchored) {
+                regex.append(".*");
+            }
+            return new Rule(pattern, Pattern.compile(regex.toString(), Pattern.DOTALL), allow);
+        }
+
+        boolean matches(String path) {
+            return regex.matcher(path).matches();
+        }
+    }
 
     private final List<Rule> rules;
 
@@ -54,8 +77,7 @@ public class RobotsRules {
             if (value.isEmpty()) {
                 continue; // "Disallow:" with no path allows everything
             }
-            int wild = indexOfAny(value);
-            Rule rule = new Rule(wild >= 0 ? value.substring(0, wild) : value, key.equals("allow"));
+            Rule rule = Rule.of(value, key.equals("allow"));
             for (String g : groupAgents) {
                 if (g.equals("*")) {
                     wildcard.add(rule);
@@ -71,19 +93,11 @@ public class RobotsRules {
         String p = (path == null || path.isEmpty()) ? "/" : path;
         Rule best = null;
         for (Rule r : rules) {
-            if (p.startsWith(r.prefix()) && (best == null || r.prefix().length() > best.prefix().length()
-                    || (r.prefix().length() == best.prefix().length() && r.allow()))) {
+            if (r.matches(p) && (best == null || r.pattern().length() > best.pattern().length()
+                    || (r.pattern().length() == best.pattern().length() && r.allow()))) {
                 best = r;
             }
         }
         return best == null || best.allow();
-    }
-
-    private static int indexOfAny(String s) {
-        int star = s.indexOf('*');
-        int dollar = s.indexOf('$');
-        if (star < 0) return dollar;
-        if (dollar < 0) return star;
-        return Math.min(star, dollar);
     }
 }

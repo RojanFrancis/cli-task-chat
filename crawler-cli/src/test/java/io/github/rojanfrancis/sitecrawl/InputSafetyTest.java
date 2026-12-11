@@ -78,4 +78,22 @@ class InputSafetyTest {
         assertThat(rules.allows("/docs")).isTrue();
         assertThat(rules.allows("/admin/users")).isFalse();
     }
+
+    @Test
+    void robotsWildcardsMatchOnlyThePathsTheyDescribe() {
+        RobotsRules rules = RobotsRules.parse("""
+                User-agent: *
+                Disallow: /*.pdf$
+                Disallow: /*?sort=
+                Allow: /reports/*.pdf$
+                """, Crawler.USER_AGENT);
+
+        assertThat(rules.allows("/")).isTrue();
+        assertThat(rules.allows("/about")).isTrue();
+        assertThat(rules.allows("/files/guide.pdf")).isFalse();
+        assertThat(rules.allows("/files/guide.pdf.html")).isTrue();
+        assertThat(rules.allows("/shop?sort=price")).isFalse();
+        assertThat(rules.allows("/shop?page=2")).isTrue();
+        assertThat(rules.allows("/reports/2026.pdf")).isTrue();
+    }
 }
